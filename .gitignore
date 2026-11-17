@@ -1,0 +1,4 @@
+.local/
+*.lnk
+node_modules/
+coverage/

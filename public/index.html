@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f3">
+  <meta name="description" content="DailyPopup，每天从一份 AI 晨报开始。">
+  <title>DailyPopup · 每日 AI 晨报</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15"/></symbol>
+    <symbol id="i-school" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5-10-5Zm4 2v7c4 3 8 3 12 0v-7m4-2v9"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V7h9v14M13 12h7v9M2 21h20M7 10h3m-3 4h3m-3 4h3m6-3h1m-1 3h1M8 7V3"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h2m3 0h2m3 0h1m-11 3h2m3 0h2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7A9 9 0 0 0 4 6M4 3v4h4m-4 10a9 9 0 0 0 16 1m0 3v-4h-4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+  </svg>
+  <a class="skip-link" href="#content">跳到晨报内容</a>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="DailyPopup 首页"><img src="/icon.svg" alt="" width="36" height="36"><span>Daily<span class="brand-light">Popup</span><small>每日 AI 晨报</small></span></a>
+    <div class="nav-label">我的晨报 <span>DAILY READING</span></div>
+    <nav id="navigation" aria-label="晨报栏目"><button class="nav-item active" data-section="all"><svg class="icon"><use href="#i-grid"/></svg><span>今日概览</span></button></nav>
+    <div class="sidebar-divider"></div>
+    <button class="nav-item" id="archive-button"><svg class="icon"><use href="#i-calendar"/></svg><span>往期晨报</span><span class="nav-arrow">↗</span></button>
+    <nav class="history-links" aria-label="历史资料"><a class="nav-item" href="/history/events"><svg class="icon"><use href="#i-globe"/></svg><span>AI 历史大事</span><span class="nav-arrow">↗</span></a><a class="nav-item" href="/history/models"><svg class="icon"><use href="#i-book"/></svg><span>模型时间线</span><span class="nav-arrow">↗</span></a></nav>
+    <div class="sidebar-bottom">
+      <div class="daily-note"><span class="small-sun">✳</span><p>每天一点新知，<br>保持对未来的好奇。</p><span class="note-rule"></span><small>A LITTLE AHEAD, EVERY DAY.</small></div>
+      <button class="schedule-button" id="schedule-button"><span class="status-dot"></span><span>开机展示 · 每日一次</span><svg class="icon"><use href="#i-info"/></svg></button>
+      <span class="sidebar-footnote">北京时间 04:00 开启新一天</span>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar"><div class="breadcrumb">我的阅读空间 <span>/</span> <strong>每日晨报</strong></div><div class="local-label"><span class="status-dot"></span> 本地阅读 <span class="topbar-divider"></span><span id="clock-label">北京时间</span></div></header>
+    <div class="page-content">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy"><div class="eyebrow"><span></span> YOUR DAILY DOSE OF AI</div><h1 id="hero-title">新的一天，<br>从<span>新知</span>开始<span class="title-period">.</span></h1><p>值得关注的 AI 进展，为你整理在这里。</p><div class="hero-meta"><span id="edition-tag">每日精选</span><span class="meta-dot">·</span><svg class="icon"><use href="#i-clock"/></svg><span id="reading-time">正在读取晨报</span></div></div>
+        <div class="date-card" aria-label="当前阅读日"><div class="date-card-head"><span>DAILY BRIEF</span><svg class="icon"><use href="#i-sun"/></svg></div><div class="date-number" id="date-number">—</div><div class="date-caption" id="date-caption">北京时间 · 04:00 换日</div><div class="date-card-bottom"><span id="weekday">每一天，向前一点</span><span class="date-line"></span><span>UTC+8</span></div></div>
+      </section>
+      <div class="overview" id="overview" aria-label="晨报概况"><div><span class="overview-number">—</span><span>条精选资讯</span></div><div><span class="overview-number">—</span><span>个关注领域</span></div><div class="overview-status"><span class="status-dot"></span><span>正在连接本地晨报…</span></div></div>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <section class="reading-area" aria-labelledby="content-heading">
+        <div class="content-toolbar"><div><div class="eyebrow compact">THE BRIEFING</div><h2 id="content-heading">今日资讯 <span id="result-count"></span></h2></div><div class="toolbar-actions"><label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索本期内容" aria-label="搜索本期内容" autocomplete="off"><kbd>/</kbd></label><button class="refresh-button" id="refresh-button" title="从 DailyAI 同步晨报"><svg class="icon"><use href="#i-refresh"/></svg><span>同步晨报</span></button></div></div>
+        <div class="filter-tabs" id="filter-tabs" role="group" aria-label="按栏目筛选"></div>
+        <div id="content" aria-live="polite"><div class="loading-state"><span class="loading-ring"></span><h3>正在打开你的晨报</h3><p>从 DailyAI 读取最新内容</p></div></div>
+      </section>
+      <footer class="page-footer"><div><strong>DailyPopup</strong><span>让新知成为日常。</span></div><a href="https://github.com/RabbitEG/DailyAI" target="_blank" rel="noopener noreferrer">内容来自 DailyAI <svg class="icon"><use href="#i-arrow"/></svg></a></footer>
+    </div>
+  </main>
+  <dialog id="archive-dialog"><div class="dialog-heading"><div><div class="eyebrow compact">PAST EDITIONS</div><h2>往期晨报</h2></div><button class="close-dialog" aria-label="关闭往期晨报">×</button></div><p class="dialog-description">回到某一天，看看当时值得关注的事。</p><div id="archive-list"></div><button class="button-primary" id="return-today">返回当前阅读日</button></dialog>
+  <dialog id="schedule-dialog"><div class="dialog-heading"><div><div class="eyebrow compact">A DAILY RITUAL</div><h2>每天，只打扰一次</h2></div><button class="close-dialog" aria-label="关闭启动说明">×</button></div><div class="schedule-visual"><strong>04:00</strong><span>—— 下一天 ——</span><strong>03:59</strong></div><p>以北京时间（UTC+8）为准。凌晨 04:00 之前仍属于前一个阅读日。</p><p>开机并登录 Windows 后，自动同步并打开晨报。同一阅读日内再次启动会跳过弹窗；手动打开不受限制。电脑持续开机时，04:00 不会额外弹窗。</p><p>只有晨报成功加载后才记录展示。当天尚未发布时会注明旧刊日期；断网时保留可读的本地内容。</p><div class="dialog-footnote" id="display-status">展示状态正在读取</div></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

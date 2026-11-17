@@ -1,0 +1,5 @@
+{
+  "repositoryPath": "../DailyAI",
+  "port": 4317,
+  "syncTimeoutMs": 25000
+}
