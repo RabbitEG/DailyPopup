@@ -32,6 +32,10 @@ const desks = [
   ['training', '模型训练', /训练|强化学习|微调|蒸馏|后训练|RLHF|\bGRPO\b/i],
   ['eval', '评测与复现', /评测|复现|基准|benchmark|数据泄漏|数据泄露|答题预测/i],
   ['policy', '监管与政策', /监管|法规|法案|立法|G20|行政令|治理|合规/i],
+  ['ai-hardware', 'AI 硬件', /AI\s*(眼镜|硬件|终端|耳机)|smart glasses|consumer AI hardware/i],
+  ['ai-capital', '融资与并购', /收购|并购|融资|募资|股权|上市申请|招股|\bipo\b|acquisit|acquires?\b|funding round/i],
+  ['ai-economics', 'AI 公司业绩', /营收|年化收入|资本支出|资本开支|revenue|capex/i],
+  ['infrastructure', '算力基建', /算力合同|算力采购|算力租赁|数据中心|智算中心|data cent(?:er|re)/i],
   ['chips', '芯片与算力', /GPU|英伟达|NVIDIA|芯片|RISC-V|算力|数据中心|Blackwell/i]
 ];
 

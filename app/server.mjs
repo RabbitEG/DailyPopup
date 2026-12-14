@@ -1,3 +1,4 @@
+import { businessDigest } from './business.mjs';
 import { renderPage } from './site.mjs';
 import { buildTopics, topicResponse } from './topics.mjs';
 import http from 'node:http';
@@ -16,6 +17,7 @@ const assets = new Map([
   ['/site.js', ['site.js', 'text/javascript; charset=utf-8']],
   ['/site.css', ['site.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/business.mjs', ['business.mjs', 'text/javascript; charset=utf-8']],
   ['/feed.mjs', ['feed.mjs', 'text/javascript; charset=utf-8']],
   ['/portal.js', ['portal.js', 'text/javascript; charset=utf-8']],
   ['/portal.css', ['portal.css', 'text/css; charset=utf-8']],
@@ -138,10 +140,12 @@ export async function createApplication(config, dependencies = {}) {
       if (request.method === 'GET' && url.pathname === '/api/health') return send(200, { application: 'DailyPopup', version: '1.2.0', root: config.root, pid: process.pid });
       if (request.method === 'GET' && url.pathname === '/api/timeline') return send(200, repository.timelineSnapshot(url.searchParams.get('kind') || 'events'));
       if (request.method === 'GET' && url.pathname === '/api/research/papers') return send(200, await lookupPapers(url.searchParams));
-      if (request.method === 'GET' && url.pathname === '/api/topics') {
+      if (request.method === 'GET' && ['/api/topics', '/api/business'].includes(url.pathname)) {
         const snapshot = repository.snapshot(url.searchParams.get('date') || undefined);
         const issues = [...repository.records.values()].map(record => record.data);
-        const topics = buildTopics(issues, snapshot.requestedDate ?? snapshot.businessDate);
+        const day = snapshot.requestedDate ?? snapshot.businessDate;
+        if (url.pathname === '/api/business') return send(200, businessDigest(issues, day));
+        const topics = buildTopics(issues, day);
         const result = topicResponse(topics, url.searchParams.get('id'));
         return result ? send(200, result) : send(404, { error: '该日期尚未收录这个专题' });
       }

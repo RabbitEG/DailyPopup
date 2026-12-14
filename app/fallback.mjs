@@ -1,3 +1,4 @@
+import { businessHeadline } from '../public/business.mjs';
 import { createHash } from 'node:crypto';
 import { readFeed } from './feed-reader.mjs';
 import { isDate } from './time.mjs';
@@ -6,6 +7,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const sectionTitles = { papers: '论文与研究', industry: '行业与开源动态' };
 
 const feeds = [
+  { name: '雷峰网', url: 'https://www.leiphone.com/feed', section: 'industry', businessOnly: true, limit: 2 },
+  { name: 'IT之家', url: 'https://www.ithome.com/rss/', section: 'industry', businessOnly: true, limit: 2 },
+  { name: 'CNBC 科技', url: 'https://www.cnbc.com/id/19854910/device/rss/rss.html', section: 'industry', businessOnly: true, limit: 2 },
+  { name: 'The Verge', url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml', section: 'industry', businessOnly: true, limit: 2 },
+  { name: '三星电子', url: 'https://news.samsung.com/global/feed', section: 'industry', businessOnly: true, limit: 1 },
   { name: 'arXiv cs.AI', url: 'https://rss.arxiv.org/rss/cs.AI', section: 'papers', limit: 4 },
   { name: 'Google DeepMind', url: 'https://blog.google/innovation-and-ai/models-and-research/google-deepmind/rss/', section: 'industry', limit: 3 },
   { name: 'OpenAI News', url: 'https://openai.com/news/rss.xml', section: 'industry', limit: 3 },
@@ -50,6 +56,8 @@ function excerpt(text) {
 
 function toItem(entry, feed, key) {
   let caveat;
+  const commercial = feed.section === 'industry' && !feed.release
+    && (feed.businessOnly || businessHeadline(entry.title, feed.name + ' ' + (entry.summary ?? '').slice(0, 180)));
   if (feed.section === 'papers') caveat = 'arXiv 预印本，日期为订阅源公告日，提交日期见原文。';
   else if (entry.dateKind === 'updated') caveat = '日期为官方发布订阅源的记录更新时间。';
   return {
@@ -59,6 +67,7 @@ function toItem(entry, feed, key) {
     why_it_matters: '',
     event_date: entry.eventDate ?? entry.publishedAt.slice(0, 10),
     ...(caveat ? { caveat } : {}),
+    ...(commercial ? { feed: { publisher: feed.name, channel: 'business', status: 'report' } } : {}),
     sources: [{ title: `${feed.name} · 原文`, url: entry.url, published_at: entry.publishedAt }]
   };
 }
@@ -76,6 +85,8 @@ export async function generateFallback({ day, now, priorBriefings, onSourceError
   const selected = new Map();
   const checked = [];
   const failed = [];
+  let businessCount = 0;
+  const businessTitles = new Set();
   for (const [index, feed] of sources.entries()) {
     const result = results[index];
     if (result.status === 'rejected') {
@@ -93,6 +104,14 @@ export async function generateFallback({ day, now, priorBriefings, onSourceError
       if (entry.announceType && !['new', 'cross'].includes(entry.announceType.toLowerCase())) continue;
       const key = canonicalUrl(entry.url);
       if (seen.has(key)) continue;
+      if (feed.businessOnly) {
+        if (businessCount >= 3) break;
+        if (!businessHeadline(entry.title, (entry.summary ?? '').slice(0, 180))) continue;
+        const title = entry.title.toLowerCase().replace(/[\p{P}\s]/gu, '');
+        if (businessTitles.has(title)) continue;
+        businessTitles.add(title);
+        businessCount++;
+      }
       seen.add(key);
       if (!selected.has(feed.section)) selected.set(feed.section, []);
       selected.get(feed.section).push({ entry, item: toItem(entry, feed, key) });

@@ -10,6 +10,12 @@ Windows 登录后自动打开本地 AI 信息流。首页读取同级目录的 [
 
 [采编规则和格式示例](https://github.com/RabbitEG/DailyAI/blob/main/DOT-PROMPT.md)随数据仓库更新。`schema_version` 沿用 1.0，每条消息的 `feed` 对象记录跨栏目顺序、分类、出处、消息性质和话题。技术补充和仓库内配图可选。发布前在 DailyAI 根目录运行 `node check-feed.mjs YYYY-MM-DD`，检查归档、最新刊和配图。旧刊和本机备刊也能直接打开，客户端按来源和栏目混排，原有的关注理由、限定和英文原文可以展开。
 
+## 商业动态
+
+商业消息和其他动态按同一份 rank 排序。[商业筛选](http://127.0.0.1:4317/?view=business) 显示截至所选阅读日的近 30 天，支持搜索、复制和收藏。对旧刊，只在行业和政策栏目中按标题与上下文补充识别。官方刊的明确分类优先。补录按原报道日期标注，单独保存在 app/business.mjs，不会混入当天刊期、热榜或开机展示记录。相同首条来源优先保留最近的归档记录。
+
+Dot 在 industry 栏目内用 feed.channel = business 标记商业动态。已知事实、来源和限制沿用 headline、summary、sources 和 caveat。可选的 feed.business.analysis 与 feed.business.watch 分别展示为「解读」和「接着看」。报道和未证实消息需在 caveat 中写清尚待核实的部分。题材包括 AI 公司布局、供应链、资本、业绩、关键人事和少数影响广泛的圈外事件。
+
 ## 专题与热榜
 
 首页横幅可切换焦点。进入 [专题广场](http://127.0.0.1:4317/#topics) 可以查看全部专题，最多置顶四个到本浏览器。专题链接可以直接打开，例如 [AI vs Math](http://127.0.0.1:4317/#topic/ai-math) 和 [Jev](http://127.0.0.1:4317/#topic/jev)。
@@ -53,7 +59,7 @@ DailyAI 的发行日期保持原样。04:00 前优先读前一阅读日的归档
 
 ### 本机备刊
 
-缺少当前阅读日的有效 DailyAI JSON 时，DailyPopup 按上期截稿至今的时间范围（最多 72 小时）查询 arXiv、Google DeepMind、OpenAI News、Hugging Face、vLLM 和 llama.cpp 的公开订阅源。采集最多等待 8 秒，部分来源失败时仍可使用其余来源。备刊保留原文标题、摘要节选及链接，无需 Dots、模型 API 或订阅账户。
+缺少当前阅读日的有效 DailyAI JSON 时，DailyPopup 按上期截稿至今的时间范围（最多 72 小时）查询 arXiv、Google DeepMind、OpenAI News、Hugging Face、vLLM 和 llama.cpp 的公开订阅源。另查雷峰网、IT之家、CNBC 科技、The Verge AI 和三星电子的公开订阅。这五个来源合计最多选三条有明确 AI 关联的商业报道，跳过日常股价变化。备刊按关键词筛选，可能有遗漏或误判，不自动编写商业解读。采集最多等待 8 秒，部分来源失败时仍可使用其余来源。备刊保留原文标题、摘要节选及链接，无需 Dots、模型 API 或订阅账户。
 
 备刊采用相同的 JSON 格式，存入 `%LOCALAPPDATA%\DailyPopup\fallback\YYYY-MM-DD.json`，可在“往期晨报”打开。当天有可用备刊时优先于旧刊展示，DailyAI 补发同日正式刊后自动切换。完全断网或没有可用新条目时，继续显示最近可读的刊期和实际日期。需要关闭生成时，在 `config.json` 中设置 `"fallbackEnabled": false` 并重启服务。
 

@@ -187,3 +187,18 @@ dialog::backdrop { background: #040515bb; }
   .actions .copy, .actions [aria-pressed] { width: 27px; }
   .channel { display: none; }
 }
+#business-range {
+  background: linear-gradient(105deg, #133449, #182040);
+  border-bottom: 1px solid #36536e; padding: 12px 20px;
+  color: #b9e7f1; font-size: 15px; font-variant-numeric: tabular-nums;
+}
+article[data-channel="business"] .channel { color: #6ff1b5; }
+article[data-channel="business"] .status.confirmed { background: #143f3d; color: #7df2cd; }
+.business-event { margin: 6px 0 0; color: var(--secondary); font-size: 15px; }
+.business-notes { padding-left: 14px; border-left: 3px solid #38cfb7; margin-top: 14px; color: #dae7f9; }
+.business-notes p + p { margin-top: 7px; }
+.business-notes strong { margin-right: 10px; color: #77f4cf; font-size: 16px; }
+@media(max-width:760px) {
+  #business-range { padding: 10px 14px; font-size: 14px; }
+  .business-notes { padding-left: 10px; }
+}

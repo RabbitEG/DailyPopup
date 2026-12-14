@@ -1,5 +1,7 @@
-﻿export const channels = new Map([
-  ['product', '产品'], ['open', '开源'], ['community', '圈内'],
+import { businessHeadline, businessNotes } from './business.mjs';
+
+export const channels = new Map([
+  ['business', '商业'], ['product', '产品'], ['open', '开源'], ['community', '圈内'],
   ['research', '研究'], ['industry', '行业']
 ]);
 
@@ -35,7 +37,9 @@ function normalize(item, section, date) {
   const url = new URL(source.url);
   const host = url.hostname.replace(/^www\./, '');
   const feed = item.feed ?? {};
-  const channel = channels.has(feed.channel) ? feed.channel : legacyChannel(section, host);
+  const commercial = ['industry','policy'].includes(section.id)
+    && businessHeadline(item.headline, item.summary?.slice(0, 180));
+  const channel = channels.has(feed.channel) ? feed.channel : commercial ? 'business' : legacyChannel(section, host);
   const project = host === 'github.com' && url.pathname.split('/')[2];
   const name = project || [...sources].find(([domain]) => host === domain || host.endsWith('.' + domain))?.[1];
   const publisher = typeof feed.publisher === 'string' && feed.publisher.trim()
@@ -81,7 +85,8 @@ export function filterPosts(posts, tab, query) {
     if (!words.length) return true;
     const { item } = post;
     const original = item.translation?.original;
-    const text = [post.publisher, post.host, post.section, post.detail, ...post.tags, post.statusLabel,
+    const { analysis, watch } = businessNotes(item);
+    const text = [analysis, watch, channels.get(post.channel), post.publisher, post.host, post.section, post.detail, ...post.tags, post.statusLabel,
       item.headline, item.summary, item.why_it_matters, item.caveat, original?.headline, original?.summary,
       ...item.sources.map(source => source.title)].join(' ').toLowerCase();
     return words.every(word => text.includes(word));
