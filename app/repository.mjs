@@ -6,13 +6,19 @@ import { validateBriefing, selectBriefing } from './briefing.mjs';
 import { readJson, writeJson, log } from './storage.mjs';
 import { businessDate, dayWindow, isDate } from './time.mjs';
 import { TimelineRepository } from './timeline.mjs';
+import { generateFallback } from './fallback.mjs';
+import { translateFallbackBriefing, translationInputs } from './fallback-translation.mjs';
 
 const execute = promisify(execFile);
 
 export class BriefingRepository {
-  constructor(config, clock = () => new Date()) {
+  constructor(config, clock = () => new Date(), generate = generateFallback, translate = translateLocally) {
     this.config = config;
     this.clock = clock;
+    this.generateFallback = generate;
+    this.translate = translate;
+    this.fallbackDirectory = path.join(config.dataDirectory, 'fallback');
+    this.translationAttempt = null;
     this.records = new Map();
     this.syncStatus = { state: 'local', checkedAt: null, lastSuccessAt: null, message: '正在使用本地晨报' };
     this.pendingSync = null;
@@ -28,6 +34,7 @@ export class BriefingRepository {
       try {
         const data = validateBriefing(JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')));
         if (expectedDate && data.date !== expectedDate) throw new Error('归档文件名与晨报日期不一致');
+        if (!data.sections.some(section => section.items.length)) throw new Error('本期没有可读动态');
         records.set(data.date, { data, source });
         if (source === 'repository') await writeJson(path.join(cacheDirectory, `${data.date}.json`), data);
       } catch (error) {
@@ -37,6 +44,10 @@ export class BriefingRepository {
         }
       }
     };
+    // A valid DailyAI edition always supersedes the local edition for its date.
+    for (const name of await readdir(this.fallbackDirectory).catch(() => [])) {
+      if (/^\d{4}-\d{2}-\d{2}\.json$/.test(name)) await loadFile(path.join(this.fallbackDirectory, name), 'fallback', name.slice(0, 10));
+    }
     for (const name of await readdir(cacheDirectory).catch(() => [])) {
       if (/^\d{4}-\d{2}-\d{2}\.json$/.test(name)) await loadFile(path.join(cacheDirectory, name), 'cache', name.slice(0, 10));
     }
@@ -74,14 +85,68 @@ export class BriefingRepository {
       await log(this.config.dataDirectory, 'sync-failed', error.message);
     }
     await this.load();
+    await this.ensureCurrentEdition();
+    this.queueCurrentTranslation();
     await writeJson(path.join(this.config.dataDirectory, 'sync-state.json'), this.syncStatus);
     return this.syncStatus;
+  }
+
+  queueCurrentTranslation() {
+    const day = businessDate(this.clock());
+    const record = this.records.get(day);
+    if (!this.config.root || this.config.fallbackTranslationEnabled === false || record?.source !== 'fallback' || !translationInputs(record.data).length) return;
+    const key = `${day}:${record.data.generated_at}`;
+    if (this.translationAttempt?.running || (this.translationAttempt?.key === key
+      && this.clock().getTime() - this.translationAttempt.at < 15 * 60000)) return;
+    const attempt = { key, running: true, at: this.clock().getTime() };
+    this.translationAttempt = attempt;
+    const pending = this.translateLocalEdition(day, record.data).catch(error =>
+      log(this.config.dataDirectory, 'fallback-translation-failed', error.message)).finally(() => { attempt.running = false; });
+    attempt.pending = pending;
+  }
+
+  async translateLocalEdition(day, briefing) {
+    const translated = await translateFallbackBriefing(briefing, texts => this.translate(texts, { root: this.config.root }));
+    if (translated === briefing) return;
+    const file = path.join(this.fallbackDirectory, `${day}.json`);
+    // Preserve an edition replaced since translation started, including curated translations.
+    const saved = await readJson(file);
+    if (JSON.stringify(saved) !== JSON.stringify(briefing)) return;
+    validateBriefing(translated);
+    await writeJson(file, translated);
+    const current = this.records.get(day);
+    if (current?.source === 'fallback' && current.data.generated_at === briefing.generated_at) {
+      this.records.set(day, { source: 'fallback', data: translated });
+    }
+    await log(this.config.dataDirectory, 'fallback-translated', day);
+  }
+
+  async ensureCurrentEdition() {
+    const now = this.clock();
+    const day = businessDate(now);
+    if (this.config.fallbackEnabled === false || this.records.has(day)) return;
+    const priorBriefings = [...this.records.values()].map(record => record.data).filter(briefing => briefing.date < day);
+    try {
+      const briefing = await this.generateFallback({
+        day, now, priorBriefings,
+        onSourceError: (name, error) => log(this.config.dataDirectory, 'fallback-source-failed', `${name}: ${error.message ?? error}`)
+      });
+      if (!briefing) return;
+      validateBriefing(briefing);
+      if (briefing.date !== day || !briefing.sections.some(section => section.items.length)) throw new Error('备刊日期或内容无效');
+      await writeJson(path.join(this.fallbackDirectory, `${day}.json`), briefing);
+      this.records.set(day, { data: briefing, source: 'fallback' });
+      await log(this.config.dataDirectory, 'fallback-created', day);
+    } catch (error) {
+      await log(this.config.dataDirectory, 'fallback-failed', error.message);
+    }
   }
 
   async initialize() {
     const previous = await readJson(path.join(this.config.dataDirectory, 'sync-state.json'));
     if (previous?.lastSuccessAt) this.syncStatus.lastSuccessAt = previous.lastSuccessAt;
     await this.load();
+    this.queueCurrentTranslation();
   }
 
   snapshot(requestedDate) {
@@ -107,4 +172,9 @@ export class BriefingRepository {
   timelineSnapshot(kind) {
     return { ...this.timelines.snapshot(kind), sync: { ...this.syncStatus } };
   }
+}
+
+async function translateLocally(texts, options) {
+  const { translateTexts } = await import('./local-translator.mjs');
+  return translateTexts(texts, options);
 }

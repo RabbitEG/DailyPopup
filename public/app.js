@@ -1,21 +1,24 @@
+import { opening, launchToken } from '/site.js';
+import { loadPortal, togglePortal } from '/portal.js';
+import { channels, editionPosts, filterPosts, imagePath } from '/feed.mjs';
+
 const $ = selector => document.querySelector(selector);
-const sectionDetails = {
-  papers: { icon: 'book', english: 'PAPERS & RESEARCH' },
-  academia: { icon: 'school', english: 'ACADEMIC UPDATES' },
-  industry: { icon: 'building', english: 'INDUSTRY' },
-  policy: { icon: 'globe', english: 'POLICY & SOCIETY' }
-};
-let snapshot = null;
-let activeSection = 'all';
+const storageKey = 'daily-popup.saved.v1';
+const dateFormat = options => new Intl.DateTimeFormat('zh-CN', { ...options, timeZone: 'Asia/Shanghai' });
+const clock = dateFormat({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const weekday = dateFormat({ weekday: 'short' });
+const dateLabel = day => day.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$1年$2月$3日');
+const shortDate = day => day.replace(/^\d+-0?(\d+)-0?(\d+)$/, '$1月$2日');
+let snapshot;
+let edition = [];
+let tab = 'all';
+let savedOnly = false;
 let requestedDate = null;
-let search = '';
-let requestSequence = 0;
+let sequence = 0;
 let toastTimer;
 let acknowledged = false;
-const launchToken = new URLSearchParams(location.search).get('launch');
-if (launchToken) history.replaceState(null, '', '/');
-
-function element(tag, className, text) {
+let saved = readSaved();
+function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
@@ -24,235 +27,393 @@ function element(tag, className, text) {
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.classList.add('icon');
   svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `#i-${name}`);
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', '#i-' + name);
   svg.append(use);
   return svg;
 }
 
-function formatTime(value) {
-  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
-}
-
-function dateLabel(date) {
-  const [year, month, day] = date.split('-');
-  return `${year}年${Number(month)}月${Number(day)}日`;
-}
-
-async function api(url, body) {
-  const response = await fetch(url, body === undefined ? { cache: 'no-store', signal: AbortSignal.timeout(12000) } : {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DailyPopup-Request': '1' },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(65000)
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? '本地服务暂时无法响应');
-  return data;
+function button(label, name, onClick) {
+  const node = el('button');
+  if (name) node.append(icon(name));
+  node.append(label);
+  node.addEventListener('click', onClick);
+  return node;
 }
 
 function toast(message) {
   $('#toast').textContent = message;
   $('#toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 4500);
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500);
 }
 
-async function load({ refresh = false, quiet = false } = {}) {
-  const sequence = ++requestSequence;
-  if (refresh) { $('#refresh-button').disabled = true; $('#refresh-button').classList.add('busy'); }
+function readSaved() {
   try {
-    const result = refresh ? await api('/api/refresh', { date: requestedDate }) : await api(`/api/briefing${requestedDate ? `?date=${encodeURIComponent(requestedDate)}` : ''}`);
-    if (sequence !== requestSequence) return;
+    const entries = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+    return new Map(entries.filter(post => post?.item?.sources?.length && Array.isArray(post.tags)
+      && post.item.sources.every(source => /^https?:$/.test(new URL(source.url).protocol)))
+      .map(post => [post.key, post]));
+  } catch { return new Map(); }
+}
+
+function updateSaveButton(node, post) {
+  const active = saved.has(post.key);
+  node.setAttribute('aria-pressed', String(active));
+  node.title = active ? '取消收藏' : '收藏';
+  node.setAttribute('aria-label', node.title);
+}
+
+function toggleSaved(post, node) {
+  const next = readSaved();
+  if (next.has(post.key)) next.delete(post.key);
+  else next.set(post.key, post);
+  try { localStorage.setItem(storageKey, JSON.stringify([...next.values()])); }
+  catch { toast('浏览器未能保存收藏，请检查本地存储空间。'); return; }
+  saved = next;
+  updateSaveButton(node, post);
+  updateNavigation();
+  if (savedOnly) renderFeed();
+  toast(saved.has(post.key) ? '已加入我的收藏' : '已取消收藏');
+}
+
+function link(source, label) {
+  const anchor = el('a', '', label ?? source.title);
+  anchor.href = source.url;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.title = source.title;
+  anchor.append(icon('arrow'));
+  return anchor;
+}
+
+function avatar(post) {
+  const badges = {
+    'arXiv': ['arXiv', 'arxiv'], 'Google DeepMind': ['D', 'blue'], 'Google': ['G', 'blue'],
+    'GitHub': ['GH', 'ink'], 'OpenAI': ['AI', 'ink'], 'Hugging Face': ['🤗', 'yellow'],
+    'Anthropic': ['A', 'peach'], 'vLLM Metal': ['vLLM', 'blue'], 'vllm-metal': ['vLLM', 'blue']
+  };
+  const initials = [...post.publisher.replace(/^(?:www\.|@)/, '')].slice(0, 2).join('').toUpperCase();
+  const colors = ['violet', 'green', 'blue', 'peach'];
+  const [letters, style] = badges[post.publisher] ?? [initials, colors[post.publisher.charCodeAt(0) % colors.length]];
+  const node = el('span', 'avatar ' + style, letters);
+  node.setAttribute('aria-hidden', 'true');
+  if (letters.length > 2) node.classList.add('small');
+  return node;
+}
+
+function showImage(image) {
+  const dialog = $('#image-dialog');
+  const full = dialog.querySelector('img');
+  full.src = '/' + image.path;
+  full.alt = image.alt;
+  dialog.showModal();
+}
+
+function postNode(post) {
+  const { item, publisher, status, detail, tags, image } = post;
+  const article = el('article');
+  article.dataset.channel = post.channel;
+  article.dataset.key = post.key;
+  article.tabIndex = -1;
+  const body = el('div', 'post-body');
+  article.append(avatar(post), body);
+  const byline = el('div', 'byline');
+  const day = item.event_date ?? post.date;
+  const date = el('time', '', (item.event_date ? '' : '刊于 ') +
+    (day.slice(0, 4) === snapshot.businessDate.slice(0, 4) ? shortDate(day) : dateLabel(day)));
+  date.dateTime = day;
+  byline.append(el('strong', '', publisher), date);
+  if (status && status !== 'confirmed') byline.append(el('span', 'status ' + status, post.statusLabel));
+  byline.append(el('span', 'channel', channels.get(post.channel)));
+  body.append(byline, el('h2', '', item.headline));
+  if (item.summary) body.append(el('p', 'summary', item.summary));
+  if (item.caveat && item.feed) body.append(el('p', 'caveat', item.caveat));
+
+  if (image && imagePath(image.path, post.date)) {
+    const preview = button('', '', () => showImage(image));
+    preview.className = 'preview';
+    const img = el('img');
+    img.alt = image.alt;
+    img.loading = 'lazy';
+    img.addEventListener('error', () => preview.remove(), { once: true });
+    img.src = '/' + image.path;
+    preview.append(img);
+    body.append(preview);
+  }
+
+  if (tags.length) {
+    const topics = el('div', 'topics');
+    for (const tag of tags) topics.append(button('#' + tag, null, () => {
+      tab = 'all';
+      $('#search').value = tag;
+      renderFeed(true);
+    }));
+    body.append(topics);
+  }
+
+  const actions = el('div', 'actions');
+  const extra = el('div', 'extra');
+  extra.hidden = true;
+  const original = item.translation?.original;
+  if (detail) extra.append(el('p', '', detail));
+  if (item.why_it_matters) extra.append(el('p', '', item.why_it_matters));
+  if (item.caveat && !item.feed) extra.append(el('p', 'caveat', item.caveat));
+  if (original?.headline || original?.summary) {
+    extra.append(el('strong', '', '英文原文'));
+    if (original.headline) extra.append(el('p', '', original.headline));
+    if (original.summary) extra.append(el('p', '', original.summary));
+  }
+  const multi = item.sources.length > 1;
+  if (multi) for (const source of item.sources) extra.append(link(source));
+  if (extra.children.length) {
+    const title = detail ? '技术细节' : original ? '英文原文' : multi ? item.sources.length + ' 个来源' : '展开';
+    const toggle = button(title, 'down', () => {
+      extra.hidden = !extra.hidden;
+      toggle.setAttribute('aria-expanded', String(!extra.hidden));
+      toggle.lastChild.textContent = extra.hidden ? title : '收起';
+    });
+    toggle.setAttribute('aria-expanded', 'false');
+    actions.append(toggle);
+  }
+  actions.append(link(item.sources[0], '查看原文'));
+  const copy = button('', 'copy', async () => {
+    try {
+      await navigator.clipboard.writeText([item.headline, item.summary, item.caveat, ...item.sources.map(s => s.url)].filter(Boolean).join('\n'));
+      toast('已复制动态和原文链接');
+    } catch { toast('复制失败，请检查浏览器剪贴板权限。'); }
+  });
+  copy.className = 'copy';
+  copy.title = '复制动态和链接';
+  copy.setAttribute('aria-label', copy.title);
+  const save = button('', 'save', () => toggleSaved(post, save));
+  updateSaveButton(save, post);
+  actions.append(copy, save);
+  body.append(extra, actions);
+  return article;
+}
+
+function updateNavigation() {
+  $('#saved-count').textContent = saved.size || '';
+  $('#home').setAttribute('aria-pressed', String(!savedOnly && !requestedDate));
+  $('#saved').setAttribute('aria-pressed', String(savedOnly));
+  $('#archive-button').setAttribute('aria-pressed', String(!savedOnly && Boolean(requestedDate)));
+  $('#search').placeholder = savedOnly ? '搜索收藏的动态' : '搜索本期动态、来源和话题';
+}
+
+function renderFeed(scroll = false) {
+  if (!snapshot) return;
+  const posts = savedOnly ? [...saved.values()].reverse() : edition;
+  const tabs = $('#filter-tabs');
+  const options = [['all', savedOnly ? '我的收藏' : '推荐'], ['latest', '最新'],
+    ...[...channels].filter(([id]) => posts.some(post => post.channel === id))];
+  if (!options.some(([id]) => id === tab)) tab = 'all';
+  tabs.replaceChildren(...options.map(([id, label]) => {
+    const node = button(label, null, () => { tab = id; renderFeed(); tabs.scrollIntoView({ block: 'start' }); });
+    node.setAttribute('aria-pressed', String(tab === id));
+    return node;
+  }));
+  const selected = tabs.querySelector('[aria-pressed="true"]');
+  if (selected.offsetLeft < tabs.scrollLeft || selected.offsetLeft + selected.offsetWidth > tabs.scrollLeft + tabs.clientWidth) {
+    tabs.scrollLeft = selected.offsetLeft - 12;
+  }
+  const query = $('#search').value.trim();
+  togglePortal(savedOnly || Boolean(query));
+  const matches = filterPosts(posts, tab, query);
+  $('#feed-count').textContent = (savedOnly ? '已收藏 ' : '本期 ') + posts.length + ' 条动态';
+  const filter = $('#filter-status');
+  filter.hidden = !query;
+  filter.replaceChildren(el('span', '', '找到 ' + matches.length + ' 条动态'), button('清除搜索', null, () => {
+    $('#search').value = ''; renderFeed(true);
+  }));
+  const content = $('#content');
+  const articles = matches.map(postNode);
+  content.replaceChildren(...articles);
+  if (!articles.length) {
+    const message = query ? '没有匹配的动态，试试其他关键词。' : savedOnly
+      ? '还没有收藏。点击动态右下角的书签，就能保存在这里。' : '暂时没有可读的动态，稍后再同步一次。';
+    content.append(el('p', 'empty', message));
+  }
+  const outline = $('#outline');
+  $('.outline').hidden = !articles.length;
+  $('#outline-title').textContent = savedOnly ? '收藏速览' : query ? '搜索结果' : '本期速览';
+  outline.replaceChildren(...matches.slice(0, 6).map((post, index) => {
+    const row = el('li');
+    const jump = button('', null, () => {
+      const target = articles[index];
+      target.scrollIntoView({ block: 'start' });
+      target.focus({ preventScroll: true });
+      target.classList.remove('highlight');
+      requestAnimationFrame(() => target.classList.add('highlight'));
+    });
+    jump.append(el('span', '', String(index + 1).padStart(2, '0')), el('strong', '', post.item.headline));
+    row.append(jump);
+    return row;
+  }));
+  const foot = $('#foot');
+  foot.replaceChildren();
+  if (!savedOnly && snapshot.briefing) {
+    const day = snapshot.briefing.date;
+    const previous = snapshot.availableDates.find(date => date < day);
+    if (previous) foot.append(button('接着看 ' + shortDate(previous) + ' 的动态', 'history', () => openDay(previous)));
+    const coverage = el('details');
+    coverage.append(el('summary', '', '本期来源与采集范围'), el('p', '', snapshot.briefing.coverage.note));
+    foot.append(coverage);
+  }
+  if (scroll) window.scrollTo(0, 0);
+}
+
+function renderDates(day) {
+  const available = new Set(snapshot.availableDates);
+  const date = new Date(day + 'T00:00:00Z');
+  $('#date-button').replaceChildren(day.replaceAll('-', '.'), icon('down'));
+  $('#date-button').setAttribute('aria-label', dateLabel(day) + '，选择刊期');
+  $('#today').disabled = day === snapshot.businessDate && !savedOnly && !requestedDate;
+  const week = $('#week');
+  week.replaceChildren();
+  const end = Math.min(Date.parse(snapshot.businessDate), date.getTime() + 3 * 86400000);
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(end - offset * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    const node = button('', null, () => openDay(key));
+    node.append(el('small', '', weekday.format(d).replace('周', '')), el('span', '', d.getUTCDate()));
+    node.disabled = !available.has(key) && key !== snapshot.businessDate;
+    node.setAttribute('aria-label', dateLabel(key));
+    if (key === day && !savedOnly) node.setAttribute('aria-current', 'date');
+    week.append(node);
+  }
+  const list = $('#archive-list');
+  list.replaceChildren(...snapshot.availableDates.map(date => {
+    const row = button(dateLabel(date), null, () => openDay(date));
+    row.append(el('span', '', date === snapshot.businessDate ? '今天' : weekday.format(new Date(date))));
+    return row;
+  }));
+  if (!available.size) list.append(el('p', '', '暂无可用归档'));
+}
+
+function renderStatus() {
+  const { businessDate, briefing, sync, source, status } = snapshot;
+  const day = briefing?.date ?? requestedDate ?? businessDate;
+  const label = savedOnly ? '我的收藏' : dateLabel(day) + ' · AI 动态';
+  document.title = label + ' · DailyPopup';
+  $('#heading').textContent = label;
+  $('#sync-time').textContent = briefing ? clock.format(new Date(briefing.generated_at)) +
+    (source === 'fallback' ? ' 本机生成' : ' 发布') : '等待更新';
+  $('#display-status').textContent = acknowledged || snapshot.display?.lastShownDay === businessDate
+    ? businessDate + ' 已自动展示。' : '当前阅读日为 ' + businessDate + '。';
+  const notices = [];
+  if (source === 'fallback') {
+    const translated = edition.some(post => post.item.translation?.language === 'zh-CN');
+    notices.push('本机备刊 · ' + dateLabel(day) + '，根据公开订阅生成。' + (translated ? '部分内容由本机翻译。' : ''));
+  }
+  if (status === 'stale') notices.push('今天的动态还没同步到，当前为 ' + dateLabel(day) + ' 的内容。');
+  if (requestedDate) notices.push('正在回顾 ' + dateLabel(requestedDate) + ' 的动态。');
+  if (source === 'cache') notices.push('正在读取本地缓存。');
+  if (sync.state === 'offline') notices.push('同步暂未成功，后台将自动重试。');
+  if (snapshot.dataErrors.length) notices.push('部分文件读取失败，已跳过。');
+  const notice = $('#notice');
+  notice.hidden = savedOnly || !notices.length;
+  notice.textContent = notices.join(' ');
+  if (requestedDate) notice.append(button('返回今天', null, () => openDay(null)));
+  renderDates(day);
+  updateNavigation();
+}
+
+async function api(url, body) {
+  const response = await fetch(url, body === undefined ? { cache: 'no-store', signal: AbortSignal.timeout(12000) } : {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DailyPopup-Request': '1' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(75000)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error ?? '本地服务暂时无法响应');
+  return data;
+}
+
+function resetFilters() {
+  tab = 'all';
+  $('#search').value = '';
+}
+
+function openDay(day) {
+  $('#archive-dialog').close();
+  void load({ date: day === snapshot?.businessDate ? null : day, navigate: true });
+}
+
+async function load({ refresh = false, date = requestedDate, navigate = false, quiet = false } = {}) {
+  const ticket = ++sequence;
+  const refreshButton = $('#refresh-button');
+  if (refresh) refreshButton.disabled = true;
+  try {
+    const result = refresh ? await api('/api/refresh', { date })
+      : await api('/api/briefing' + (date ? '?date=' + encodeURIComponent(date) : ''));
+    if (ticket !== sequence) return;
+    const changed = !snapshot || JSON.stringify(snapshot.briefing) !== JSON.stringify(result.briefing);
+    const rolled = snapshot && snapshot.businessDate !== result.businessDate;
+    if (navigate || (rolled && !savedOnly && !date)) resetFilters();
+    if (navigate) savedOnly = false;
+    requestedDate = date;
     snapshot = result;
-    render();
-    if (refresh) toast(result.sync.state === 'online' ? '晨报已同步' : result.sync.message);
-    if (launchToken && !acknowledged && snapshot.briefing && !requestedDate) {
-      // Record only after actual content has been painted in the window.
+    if (changed) edition = editionPosts(snapshot.briefing);
+    renderStatus();
+    if (changed || navigate || rolled) renderFeed(navigate || (rolled && !savedOnly && !date));
+    if (changed || navigate || rolled || refresh) void loadPortal(api, date || result.businessDate, !!date);
+    if (refresh) toast(result.sync.state === 'online' ? '已同步 DailyAI' : result.sync.message);
+    if (launchToken && !acknowledged && !savedOnly && !date && $('#content article')) {
+      await opening;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const response = await api('/api/seen', { token: launchToken });
-      acknowledged = response.recorded;
-      if (acknowledged) $('#display-status').textContent = `已记录 ${snapshot.businessDate} 阅读日的自动展示。`;
+      if (ticket === sequence && !savedOnly && $('#content article')) {
+        acknowledged = (await api('/api/seen', { token: launchToken })).recorded;
+      }
     }
   } catch (error) {
-    if (sequence !== requestSequence) return;
-    if (!snapshot) {
-      const empty = element('div', 'empty-state');
-      empty.append(icon('info'), element('h3', '', '暂时无法打开晨报'), element('p', '', '本地服务未响应，请点击“同步晨报”重试，或重新打开 DailyPopup。'));
-      $('#content').replaceChildren(empty);
-      $('#reading-time').textContent = '连接暂时中断';
-    }
+    if (ticket !== sequence) return;
+    if (!snapshot) $('#content').replaceChildren(el('p', 'empty', '本地服务暂时无法连接，请点击同步重试。'));
     if (!quiet) toast(error.message);
   } finally {
-    if (refresh) { $('#refresh-button').disabled = false; $('#refresh-button').classList.remove('busy'); }
+    if (refresh) refreshButton.disabled = false;
   }
 }
 
-function countItems(sections) { return sections.reduce((sum, section) => sum + section.items.length, 0); }
-
-function setSection(id) {
-  activeSection = id;
-  renderNavigation();
-  renderArticles();
+$('#home').onclick = $('#today').onclick = () => openDay(null);
+$('#saved').onclick = () => {
+  if (!snapshot) return;
+  sequence++;
+  savedOnly = true;
+  resetFilters();
+  renderStatus();
+  renderFeed(true);
+};
+$('#refresh-button').onclick = () => load({ refresh: true });
+$('#search').oninput = () => renderFeed(true);
+$('#archive-button').onclick = $('#date-button').onclick = () => $('#archive-dialog').showModal();
+$('#schedule-button').onclick = () => $('#schedule-dialog').showModal();
+$('#back-top').onclick = () => window.scrollTo(0, 0);
+window.addEventListener('scroll', () => { $('#back-top').hidden = scrollY < 450; }, { passive: true });
+window.addEventListener('storage', event => {
+  if (event.key !== storageKey && event.key !== null) return;
+  saved = readSaved();
+  updateNavigation();
+  renderFeed();
+});
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.querySelector('.close-dialog').onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+  };
 }
-
-function renderNavigation() {
-  const sections = snapshot.briefing?.sections ?? [];
-  if (activeSection !== 'all' && !sections.some(section => section.id === activeSection)) activeSection = 'all';
-  const entries = [{ id: 'all', title: requestedDate ? '本期概览' : '今日概览', items: Array(countItems(sections)) }, ...sections];
-  $('#navigation').replaceChildren();
-  $('#filter-tabs').replaceChildren();
-  for (const entry of entries) {
-    const active = entry.id === activeSection;
-    const button = element('button', `nav-item${active ? ' active' : ''}`);
-    button.dataset.section = entry.id;
-    button.setAttribute('aria-pressed', String(active));
-    button.append(icon(sectionDetails[entry.id]?.icon ?? 'grid'), element('span', '', entry.title), element('span', 'nav-count', entry.items.length));
-    button.addEventListener('click', () => setSection(entry.id));
-    $('#navigation').append(button);
-    const tab = element('button', `filter-tab${active ? ' active' : ''}`, entry.id === 'all' ? '全部资讯' : entry.title);
-    tab.setAttribute('aria-pressed', String(active));
-    tab.append(element('span', '', entry.items.length));
-    tab.addEventListener('click', () => setSection(entry.id));
-    $('#filter-tabs').append(tab);
-  }
+function checkForUpdates() {
+  if (!document.hidden && !$('#refresh-button').disabled && !$('dialog[open]')) void load({ quiet: true });
 }
-
-function render() {
-  const { briefing, businessDate, status, sync } = snapshot;
-  const shownDate = briefing?.date ?? businessDate;
-  const [year, month, day] = shownDate.split('-');
-  $('#date-number').textContent = day;
-  $('#date-caption').textContent = `${year} 年 ${Number(month)} 月 · ${status === 'today' ? '今日晨报' : '晨报刊期'}`;
-  $('#weekday').textContent = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'long' }).format(new Date(`${shownDate}T12:00:00+08:00`));
-  $('#edition-tag').textContent = status === 'today' ? '今日精选' : status === 'archive' ? '往期回顾' : status === 'stale' ? '最新已发布' : '等待更新';
-  const sections = briefing?.sections ?? [];
-  const total = countItems(sections);
-  const characters = sections.flatMap(section => section.items).reduce((sum, item) => sum + item.summary.length + item.why_it_matters.length + (item.caveat?.length ?? 0), 0);
-  $('#reading-time').textContent = total ? `约 ${Math.max(1, Math.ceil(characters / 400))} 分钟阅读` : '保持好奇，等待新知';
-  $('#clock-label').textContent = `北京时间 ${formatTime(snapshot.serverTime)}`;
-  document.title = `${dateLabel(shownDate)} · DailyPopup`;
-  const overview = $('#overview');
-  overview.replaceChildren();
-  for (const [number, label] of [[total, '条精选资讯'], [sections.length, '个关注领域']]) {
-    const block = element('div');
-    block.append(element('span', 'overview-number', number), element('span', '', label));
-    overview.append(block);
-  }
-  const syncBlock = element('div', 'overview-status');
-  let syncText = sync.message;
-  if (sync.state === 'online') syncText = `${formatTime(sync.checkedAt)} 已同步 · ${briefing ? `${formatTime(briefing.generated_at)} 发布` : '等待发布'}`;
-  syncBlock.append(element('span', 'status-dot'), element('span', '', syncText));
-  overview.append(syncBlock);
-  const notices = [];
-  if (status === 'stale') notices.push(`${dateLabel(businessDate)} 的晨报尚未发布。当前展示最新一期：${dateLabel(briefing.date)}。`);
-  if (status === 'archive') notices.push(`正在回顾 ${dateLabel(briefing.date)} 的晨报。可在“往期晨报”中返回当前阅读日。`);
-  if (sync.state === 'offline') notices.push('联网同步未成功，以下为本地保存的内容。可以稍后再次同步。');
-  if (snapshot.dataErrors.length) notices.push(`部分晨报文件无法读取：${snapshot.dataErrors.join('；')}`);
-  if (snapshot.source === 'cache' && sync.state !== 'offline') notices.push('当前显示本地缓存的晨报。');
-  $('#notice').hidden = !notices.length;
-  $('#notice').textContent = notices.join(' ');
-  $('#display-status').textContent = acknowledged || snapshot.display?.lastShownDay === businessDate ? `已记录 ${businessDate} 阅读日的自动展示。` : `当前阅读日：${businessDate}（北京时间 04:00 至次日 03:59）。`;
-  renderNavigation();
-  renderArticles();
-  renderArchive();
-}
-
-function articleCard(item, section, index) {
-  const card = element('article', 'article-card');
-  const top = element('div', 'article-topline');
-  top.append(element('span', 'article-tag', section.title), element('span', '', item.event_date ? `${item.event_date.replaceAll('-', '.')} · #${String(index).padStart(2, '0')}` : `#${String(index).padStart(2, '0')}`));
-  card.append(top, element('h4', '', item.headline), element('p', 'article-summary', item.summary));
-  const why = element('div', 'why-block');
-  why.append(element('span', 'why-label', '为什么值得关注'), element('p', '', item.why_it_matters));
-  card.append(why);
-  if (item.caveat) {
-    const caveat = element('p', 'caveat');
-    caveat.append(element('span', 'caveat-label', '注意'), document.createTextNode(item.caveat));
-    card.append(caveat);
-  }
-  const sources = element('div', 'article-sources');
-  for (const source of item.sources) {
-    const link = element('a', 'source-link', source.title);
-    link.href = source.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.append(icon('arrow'));
-    sources.append(link);
-  }
-  if (item.sources.length === 1) sources.append(element('span', 'source-domain', new URL(item.sources[0].url).hostname.replace(/^www\./, '')));
-  card.append(sources);
-  return card;
-}
-
-function renderArticles() {
-  const content = $('#content');
-  content.replaceChildren();
-  const briefing = snapshot.briefing;
-  const title = activeSection === 'all' ? (snapshot.status === 'today' ? '今日资讯' : '本期资讯') : briefing?.sections.find(section => section.id === activeSection)?.title ?? '晨报资讯';
-  $('#content-heading').firstChild.textContent = `${title} `;
-  if (!briefing) {
-    $('#result-count').textContent = '0';
-    const empty = element('div', 'empty-state');
-    empty.append(icon('sun'), element('h3', '', '这一天的晨报还在路上'), element('p', '', `当前阅读日为 ${dateLabel(snapshot.businessDate)}。暂时没有可用内容，请稍后点击“同步晨报”。`));
-    content.append(empty);
-    return;
-  }
-  let total = 0;
-  let sequence = 0;
-  const query = search.trim().toLocaleLowerCase();
-  for (const section of briefing.sections) {
-    if (activeSection !== 'all' && activeSection !== section.id) continue;
-    const items = section.items.filter(item => !query || [item.headline, item.summary, item.why_it_matters, item.caveat ?? '', section.title].join(' ').toLocaleLowerCase().includes(query));
-    if (query && !items.length) continue;
-    total += items.length;
-    const block = element('section', 'news-section');
-    const heading = element('div', 'section-heading');
-    heading.append(icon(sectionDetails[section.id]?.icon ?? 'book'), element('h3', '', section.title), element('span', 'section-en', sectionDetails[section.id]?.english ?? ''), element('span', 'section-rule'), element('span', 'section-count', `${items.length} 条`));
-    block.append(heading);
-    if (items.length) {
-      const grid = element('div', 'article-grid');
-      for (const item of items) grid.append(articleCard(item, section, ++sequence));
-      block.append(grid);
-    } else {
-      const empty = element('div', 'empty-section');
-      empty.append(icon('check'), element('span', '', '本期暂无入选条目。保持关注，新的进展会在这里出现。'));
-      block.append(empty);
-    }
-    content.append(block);
-  }
-  $('#result-count').textContent = total;
-  if (!total && query) {
-    const empty = element('div', 'empty-state');
-    empty.append(icon('search'), element('h3', '', '没有找到相关内容'), element('p', '', '试试其他关键词，或切换到“全部资讯”。'));
-    content.append(empty);
-  }
-  const note = element('div', 'coverage-note');
-  note.append(element('strong', '', '关于本期  '), document.createTextNode(briefing.coverage.note), element('br'), document.createTextNode(`刊期 ${briefing.date} · ${dateLabel(briefing.generated_at ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date(briefing.generated_at)) : briefing.date)} ${formatTime(briefing.generated_at)} 生成 · 北京时间`));
-  content.append(note);
-}
-
-function renderArchive() {
-  const list = $('#archive-list');
-  list.replaceChildren();
-  for (const date of snapshot.availableDates) {
-    const button = element('button', 'archive-row');
-    button.append(element('span', '', dateLabel(date)), element('small', '', date === snapshot.businessDate ? '当前阅读日 ↗' : '阅读本期 ↗'));
-    button.addEventListener('click', () => { requestedDate = date === snapshot.businessDate ? null : date; activeSection = 'all'; search = ''; $('#search').value = ''; $('#archive-dialog').close(); void load(); });
-    list.append(button);
-  }
-  if (!snapshot.availableDates.length) list.append(element('p', 'dialog-description', '暂无可用归档。'));
-}
-
-$('#refresh-button').addEventListener('click', () => { void load({ refresh: true }); });
-$('#search').addEventListener('input', event => { search = event.target.value; if (snapshot) renderArticles(); });
-$('#archive-button').addEventListener('click', () => $('#archive-dialog').showModal());
-$('#schedule-button').addEventListener('click', () => $('#schedule-dialog').showModal());
-$('#return-today').addEventListener('click', () => { requestedDate = null; activeSection = 'all'; search = ''; $('#search').value = ''; $('#archive-dialog').close(); void load(); });
-document.querySelectorAll('.close-dialog').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
-document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } }));
-document.addEventListener('keydown', event => { if (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault(); $('#search').focus(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void load({ quiet: true }); });
-// Keep an open window's reading date correct across 04:00, without opening a new window.
-setInterval(() => { if (!document.hidden && !$('#refresh-button').disabled && !document.querySelector('dialog[open]') && document.activeElement !== $('#search')) void load({ quiet: true }); }, 60000);
+document.addEventListener('visibilitychange', checkForUpdates);
+setInterval(checkForUpdates, 60000);
 await load();
+const view = new URLSearchParams(location.search).get('view');
+if (['saved', 'archive', 'schedule'].includes(view)) {
+  history.replaceState(null, '', '/');
+  if (view === 'saved') $('#saved').click();
+  else $('#' + view + '-button').click();
+}

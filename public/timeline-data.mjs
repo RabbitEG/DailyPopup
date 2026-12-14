@@ -34,6 +34,11 @@ export function timelineFacets(timeline, key) {
     .map(value => ({ value: JSON.stringify(value), label: fieldLabel(key, value) }));
 }
 
+const organizationSearchNames = {
+  'Moonshot AI': 'Moonshot 月之暗面 Kimi',
+  'Tencent HY': 'Tencent 腾讯 腾讯混元 混元 Hunyuan HY'
+};
+
 export function filterTimeline(timeline, filters = {}) {
   const keys = (filterFields[timeline.kind] ?? []).map(field => field.key);
   const query = (filters.query ?? '').trim().toLocaleLowerCase();
@@ -46,11 +51,84 @@ export function filterTimeline(timeline, filters = {}) {
       items: group.items.filter(item => {
         if (keys.some(key => filters[key] && JSON.stringify(item[key] ?? null) !== filters[key])) return false;
         if (!query) return true;
-        return [item.title, item.summary, item.significance, item.caveat, item.date,
+        return [item.title, item.summary, item.significance, item.caveat, item.date, organizationSearchNames[item.organization],
           ...['category', 'organization', 'family', 'model_name', 'milestone', 'access', 'license'].map(key => fieldLabel(key, item[key])),
           ...item.sources.map(source => source.title)].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
       }).sort((a, b) => direction * a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     }))
     .filter(group => group.items.length || !hasItemFilters)
     .sort((a, b) => direction * a.month.localeCompare(b.month));
+}
+
+// Presentation only: keep the complete source records and their original dates.
+// Recognize supplementary variants conservatively; new, unrecognized models stay visible.
+const supplementaryModels = {
+  OpenAI: /^(?:o3-mini|o[13]-pro|codex-mini-latest|GPT-5 Pro|GPT-5\.1-Codex \/ Codex-mini|GPT-5\.3-Codex-Spark)$|deep-research|^GPT-\d+(?:\.\d+)? mini\b/i,
+  Anthropic: /^Claude Haiku\b|^Claude Opus 4\.1$/i,
+  DeepSeek: /-\d{4}$|-Terminus$|-Speciale$|-Vision-Exp$|^DeepSeek-R1-Lite$/i,
+  Google: /^Gemini[^/]*Flash-Lite(?: Preview)?$|^Gemini .*Flash Thinking\b|^Gemini .*Computer Use\b|^Gemini .*Preview \d|^Gemma 4 12B$/i,
+  'Alibaba Qwen': /^Qwen3-(?:235B|30B|4B)\b|^Qwen2\.5-VL-32B$|^Qwen3-VL-(?:30B)\b|^Qwen3-VL (?:2B|4B)\b|^Qwen3\.[5-8]-(?:Plus|Flash)$/i,
+  'Z.ai': /^GLM-\d+(?:\.\d+)?-Flash$/i,
+  'Moonshot AI': /^Kimi-K2-Instruct-\d{4}$|^Kimi-VL.*-\d{4}$|^Kimi K2 Turbo\b/i,
+  'Tencent HY': /^Hunyuan-(?:Lite-Vision|Standard-Vision|TurboS-LongText|TurboS-Vision-Video)\b|^Hunyuan Dense\b|^Hunyuan-.*-\d{8}$/i
+};
+
+function releaseKeys(item) {
+  // Bundled mini / nano / Pro variants share the leading model's release.
+  const key = (item.model_name ?? '').split(' / ')[0].toLocaleLowerCase()
+    .replace(/(?:[ -](?:preview|experimental|exp))+$/, '').replace(/[\s-]+/g, '');
+  // Gemini Pro / Flash bundles contain two primary models, each with its own preview.
+  return item.organization === 'Google' && /^Gemini [\d.]+ Pro \/ Flash$/.test(item.model_name ?? '')
+    ? [key, key.replace(/pro$/, 'flash')] : [key];
+}
+
+export function modelDetailIds(items) {
+  const detailIds = new Set();
+  const releases = new Map();
+  for (const item of items) {
+    if (supplementaryModels[item.organization]?.test(item.model_name ?? '')) {
+      detailIds.add(item.id);
+      continue;
+    }
+    for (const name of releaseKeys(item).filter(Boolean)) {
+      const key = `${item.organization ?? ''}:${name}`;
+      if (!releases.has(key)) releases.set(key, []);
+      releases.get(key).push(item);
+    }
+  }
+  const primaryIds = new Set();
+  for (const records of releases.values()) {
+    // Prefer the first stable release. A preview with no stable counterpart stays visible.
+    records.sort((a, b) => Number(a.milestone === 'preview') - Number(b.milestone === 'preview')
+      || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    primaryIds.add(records[0].id);
+  }
+  for (const records of releases.values()) {
+    for (const record of records) if (!primaryIds.has(record.id)) detailIds.add(record.id);
+  }
+  return detailIds;
+}
+
+export function foldModelTimeline(items, { detailIds, expanded = new Set(), filters = {} } = {}) {
+  // Explicit searches and detailed filters must also find folded records.
+  const searching = Boolean((filters.query ?? '').trim()
+    || ['family', 'model_name', 'milestone', 'access', 'license'].some(key => filters[key]));
+  detailIds ??= modelDetailIds(items);
+  const companies = new Map();
+  const visible = [];
+  for (const item of items) {
+    const key = item.organization || '未注明';
+    if (!companies.has(key)) companies.set(key, { key, total: 0, details: 0, hidden: 0, expanded: expanded.has(key) });
+    const company = companies.get(key);
+    company.total++;
+    const detail = detailIds.has(item.id);
+    if (detail) company.details++;
+    if (detail && !searching && !company.expanded) company.hidden++;
+    else visible.push(item);
+  }
+  return {
+    items: visible, companies: [...companies.values()], searching,
+    hidden: items.length - visible.length,
+    details: [...companies.values()].reduce((sum, company) => sum + company.details, 0)
+  };
 }

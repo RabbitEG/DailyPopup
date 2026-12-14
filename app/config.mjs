@@ -16,6 +16,8 @@ export async function loadConfig() {
     port,
     repositoryPath: path.resolve(root, process.env.DAILYPOPUP_REPOSITORY ?? settings.repositoryPath ?? '../DailyAI'),
     dataDirectory: process.env.DAILYPOPUP_DATA_DIR ?? path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), '.local', 'share'), 'DailyPopup'),
+    fallbackEnabled: settings.fallbackEnabled !== false,
+    fallbackTranslationEnabled: settings.fallbackTranslationEnabled !== false,
     syncTimeoutMs: Math.min(Math.max(Number(settings.syncTimeoutMs) || 25000, 1000), 60000),
     gitPath: runtime.gitPath ?? 'git'
   };

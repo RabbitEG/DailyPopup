@@ -1,4 +1,5 @@
 .local/
+/public/WORKALLDAYSTOP.png
 *.lnk
 node_modules/
 coverage/

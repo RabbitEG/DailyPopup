@@ -111,7 +111,7 @@ test('each history snapshot independently falls back to its last valid cache', a
 test('history pages and APIs serve both kinds, sync snapshots, and do not consume the daily popup', async t => {
   const settings = await config();
   for (const kind of ['events', 'models']) await writeFile(path.join(settings.repositoryPath, 'history', `${kind}.json`), JSON.stringify(fixture(kind)));
-  const app = await createApplication(settings);
+  const app = await createApplication({ ...settings, fallbackEnabled: false });
   const base = await app.listen();
   t.after(() => app.close());
   for (const kind of ['events', 'models']) {
@@ -122,7 +122,7 @@ test('history pages and APIs serve both kinds, sync snapshots, and do not consum
     assert.equal(result.timeline.as_of, '2025-01-31');
     assert.deepEqual(result.dataErrors, []);
   }
-  for (const file of ['timeline.js', 'timeline.css', 'timeline-data.mjs']) assert.equal((await fetch(`${base}/${file}`)).status, 200);
+  for (const file of ['timeline.js', 'timeline.css', 'timeline-data.mjs', 'axis-chart.mjs', 'axis-layout.mjs', 'axis.css']) assert.equal((await fetch(`${base}/${file}`)).status, 200);
   assert.equal((await fetch(`${base}/api/timeline?kind=invalid`)).status, 400);
   const refresh = await fetch(`${base}/api/refresh`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DailyPopup-Request': '1' }, body: JSON.stringify({ kind: 'models' })

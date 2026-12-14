@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101321">
+  <meta name="description" content="比较两个等长时间段内的论文主题占比，查看哪些方向正在升温。">
+  <title>研究云 · DailyPopup</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/research.css">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" type="module"></script>
+  <script src="/research.js" type="module"></script>
+</head>
+<body class="research-page">
+  <a class="skip-link" href="#research-content">跳到研究主题</a>
+  <!-- site -->
+  <main class="research-main" id="research-content">
+    <section class="research-intro section-banner" aria-labelledby="research-title">
+      <div>
+        <h1 id="research-title">研究云</h1>
+        <p>按领域比较论文关键词占比，看看哪些研究方向在升温。</p>
+      </div>
+      <div class="research-snapshot">
+        <span class="research-source-label">OpenAlex 数据快照</span>
+        <strong id="research-coverage">正在读取</strong>
+        <span id="research-updated"></span>
+      </div>
+    </section>
+
+    <section aria-labelledby="ranking-heading">
+      <div class="research-controls">
+        <div class="research-field">
+          <label for="research-domain">研究领域</label>
+          <select id="research-domain" disabled><option>正在读取</option></select>
+        </div>
+        <fieldset class="research-field research-window" id="research-window" disabled>
+          <legend>对比区间</legend>
+          <div class="research-segment">
+            <label><input type="radio" name="window" value="1"><span>近 1 月</span></label>
+            <label><input type="radio" name="window" value="3" checked><span>近 3 月</span></label>
+            <label><input type="radio" name="window" value="6"><span>近 6 月</span></label>
+            <label><input type="radio" name="window" value="12"><span>近 1 年</span></label>
+            <label><input type="radio" name="window" value="24"><span>近 2 年</span></label>
+          </div>
+        </fieldset>
+        <div class="research-periods" id="research-periods" hidden aria-label="参与对比的论文范围">
+          <div><span>前期</span><strong id="research-baseline"></strong><small id="research-baseline-total"></small></div>
+          <div><span>近期</span><strong id="research-recent"></strong><small id="research-recent-total"></small></div>
+        </div>
+      </div>
+
+      <div class="research-ranking-heading">
+        <div>
+          <h2 id="ranking-heading">关键词排名</h2>
+          <p id="research-results" role="status" aria-live="polite">正在读取本地研究数据…</p>
+          <p class="research-chart-note">趋势图里的虚线跨过缺数据的月份，空心点表示未完月。</p>
+        </div>
+        <div id="research-states" class="research-states" aria-label="按变化筛选" role="group" hidden>
+          <button type="button" data-state="all" aria-pressed="true">全部 <span data-count></span></button>
+          <button type="button" data-state="rising" aria-pressed="false">升温 <span data-count></span></button>
+          <button type="button" data-state="falling" aria-pressed="false">降温 <span data-count></span></button>
+          <button type="button" data-state="emerging" aria-pressed="false">起步 <span data-count></span></button>
+          <button type="button" data-state="steady" aria-pressed="false">待判定 <span data-count></span></button>
+        </div>
+      </div>
+      <div id="research-empty" class="research-empty" hidden>
+        <p id="research-empty-message"></p>
+        <button class="research-secondary" id="research-retry" type="button" hidden>重新读取</button>
+      </div>
+      <ol class="research-rankings" id="research-rankings" aria-label="研究关键词排名"></ol>
+      <nav class="research-pagination" id="research-pagination" aria-label="关键词分页" hidden>
+        <button class="research-secondary" id="research-prev" type="button" aria-controls="research-rankings">上一页</button>
+        <span id="research-page-number"></span>
+        <button class="research-secondary" id="research-next" type="button" aria-controls="research-rankings">下一页</button>
+      </nav>
+    </section>
+
+    <details class="research-method">
+      <summary>数据口径与排名说明</summary>
+      <p id="research-scope"></p>
+      <p>近期取所选数量的完整月份，近 1 年和近 2 年分别取 12 个月和 24 个月。前期取紧邻的等长区间。以 OpenAlex 主要主题划分领域，每篇文章、综述或预印本在所属样本中计一次。关键词占比是带该词的记录数除以领域总数，一篇记录可带多个词。</p>
+      <p>升温和降温要求两期占比相差至少 0.10 个百分点，较高一方至少是较低一方的 1.25 倍，且至少有 20 篇。起步要求前期占比至多 0.5%，近期至少有 20 篇，保守估算仍增加至少 0.10 个百分点且达到前期上界的 1.5 倍。多月对比还须在近期至少两个自然月观察到该词。</p>
+      <p>月度趋势以各月占比绘制。相邻的已知月份用实线相连。中间缺数据时，虚线只连接两侧的已知点。未进月榜的月份保留篇数上界，可在详情查看。未完月用空心点标出，只计日期精确到日的记录，且不参加排名。往月统计排除只标年份的记录，近期数据仍可能因补录而变化。</p>
+      <p><a href="https://help.openalex.org/data/topics/" target="_blank" rel="noopener noreferrer">OpenAlex 主题分类</a> · <a href="https://help.openalex.org/data/keywords/" target="_blank" rel="noopener noreferrer">关键词说明</a></p>
+    </details>
+  </main>
+
+  <dialog class="research-dialog" id="research-dialog" aria-labelledby="research-topic-name">
+    <form method="dialog" class="research-dialog-header">
+      <div><p id="research-topic-status"></p><h2 id="research-topic-name">主题详情</h2></div>
+      <button type="submit" class="research-secondary" autofocus>关闭</button>
+    </form>
+    <div class="research-dialog-content" id="research-topic-detail"></div>
+  </dialog>
+  <noscript><p class="research-noscript">启用 JavaScript 后可读取本地研究数据。</p></noscript>
+</body>
+</html>

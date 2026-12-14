@@ -103,7 +103,7 @@ test('repo cache survives invalid JSON and Git failures and labels old editions 
   const repositoryPath = path.join(directory, 'repo');
   await mkdir(path.join(repositoryPath, 'briefings'), { recursive: true });
   await writeFile(path.join(repositoryPath, 'latest.json'), JSON.stringify(fixture()));
-  const config = { repositoryPath, dataDirectory: path.join(directory, 'state'), syncTimeoutMs: 1000, gitPath: path.join(directory, 'missing-git.exe') };
+  const config = { repositoryPath, dataDirectory: path.join(directory, 'state'), syncTimeoutMs: 1000, gitPath: path.join(directory, 'missing-git.exe'), fallbackEnabled: false };
   const repository = new BriefingRepository(config, () => new Date('2026-11-18T08:00:00+08:00'));
   await repository.initialize();
   assert.equal(repository.snapshot().status, 'stale');

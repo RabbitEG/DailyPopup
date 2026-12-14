@@ -1,12 +1,17 @@
-import { filterFields, fieldLabel, filterTimeline, timelineFacets, monthLabel, timelineDate } from './timeline-data.mjs';
+import { filterFields, fieldLabel, filterTimeline, timelineFacets, monthLabel, timelineDate, modelDetailIds, foldModelTimeline } from './timeline-data.mjs';
+import { TimelineAxis } from './axis-chart.mjs';
+import { timelineRange, timelineGroups } from './axis-layout.mjs';
 
 const $ = selector => document.querySelector(selector);
 const kind = location.pathname.endsWith('/models') ? 'models' : 'events';
-const pageTitle = kind === 'models' ? '模型时间线' : 'AI 历史大事';
-const filters = { year: '', month: '', query: '', order: 'desc' };
+const pageTitle = kind === 'models' ? '模型时间线' : 'AI 大事记';
+const filters = { year: '', month: '', query: '', order: 'asc' };
 let snapshot;
 let loading = false;
 let toastTimer;
+let axisView = null;
+let detailIds = new Set();
+const expandedCompanies = new Set();
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -40,7 +45,7 @@ async function load(refresh = false) {
   try {
     const response = await fetch(refresh ? '/api/refresh' : `/api/timeline?kind=${kind}`, refresh ? {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DailyPopup-Request': '1' },
-      body: JSON.stringify({ kind }), signal: AbortSignal.timeout(65000)
+      body: JSON.stringify({ kind }), signal: AbortSignal.timeout(75000)
     } : { cache: 'no-store', signal: AbortSignal.timeout(12000) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? '无法读取历史资料');
@@ -48,12 +53,12 @@ async function load(refresh = false) {
     render();
     if (refresh) toast(result.sync.state === 'online' ? '历史资料已同步' : result.sync.message);
   } catch (error) {
-    $('#timeline-notice').textContent = '本地服务暂时无法响应，请点击“同步资料”重试，或重新打开 DailyPopup。';
+    $('#timeline-notice').textContent = '本地服务暂时无法响应，请点击“同步”重试，或重新打开 DailyPopup。';
     $('#timeline-notice').hidden = false;
     if (!snapshot) {
       renderEmpty('历史时间线暂时无法打开', '请稍后重试。');
       $('#timeline-results').textContent = '资料尚未加载';
-      $('#as-of').textContent = '连接暂时中断';
+      $('#sync-time').textContent = '连接暂时中断';
     }
     toast(error.message);
   } finally {
@@ -64,6 +69,8 @@ async function load(refresh = false) {
 }
 
 function renderEmpty(title, message) {
+  axisView?.destroy();
+  axisView = null;
   const empty = element('div', 'empty-state');
   empty.append(icon('search'), element('h3', '', title), element('p', '', message));
   $('#timeline-content').replaceChildren(empty);
@@ -82,19 +89,20 @@ function render() {
   if (!timeline) {
     $('#timeline-overview').replaceChildren();
     $('#year-tabs').replaceChildren();
-    $('#as-of').textContent = '历史资料尚未收录';
-    $('#coverage-years').textContent = '—';
-    $('#coverage-range').textContent = '暂无覆盖范围';
+    $('#sync-time').textContent = '历史资料尚未收录';
+
+
     $('#timeline-results').textContent = '暂无可用资料';
-    $('#result-count').textContent = '0';
-    renderEmpty('这份历史资料尚未准备好', '请点击“同步资料”获取 DailyAI 的最新版本。每日晨报仍可正常阅读。');
+
+    renderEmpty('这份历史资料尚未准备好', '请点击“同步”获取 DailyAI 的最新版本。每日晨报仍可正常阅读。');
     return;
   }
   const items = timeline.months.flatMap(group => group.items);
+  detailIds = kind === 'models' ? modelDetailIds(items) : new Set();
   $('#history-subtitle').textContent = timeline.title;
-  $('#as-of').textContent = `资料截止 ${timeline.as_of}`;
-  $('#coverage-years').textContent = `${timeline.coverage.start.slice(2, 4)} — ${timeline.coverage.end.slice(2, 4)}`;
-  $('#coverage-range').textContent = `${timeline.coverage.start} 至 ${timeline.coverage.end}`;
+  $('#sync-time').textContent = `资料截止 ${timeline.as_of}`;
+
+
   $('#timeline-scope').textContent = timeline.coverage.scope;
   $('#timeline-notes-list').replaceChildren(...(timeline.notes ?? []).map(note => element('li', '', note)));
   const overview = $('#timeline-overview');
@@ -140,8 +148,7 @@ function renderFilters() {
   const months = snapshot.timeline.months.filter(group => !filters.year || group.month.startsWith(filters.year)).map(group => group.month).sort().reverse();
   const fields = [
     { key: 'month', title: '月份', options: [{ value: '', label: '全部月份' }, ...months.map(month => ({ value: month, label: monthLabel(month) }))] },
-    ...filterFields[kind].map(field => ({ ...field, options: [{ value: '', label: '全部' }, ...timelineFacets(snapshot.timeline, field.key)] })),
-    { key: 'order', title: '排列顺序', options: [{ value: 'desc', label: '从近到远' }, { value: 'asc', label: '从远到近' }] }
+    ...filterFields[kind].map(field => ({ ...field, options: [{ value: '', label: '全部' }, ...timelineFacets(snapshot.timeline, field.key)] }))
   ];
   for (const field of fields) {
     const label = element('label', 'timeline-filter');
@@ -211,47 +218,75 @@ function renderResults() {
   const groups = filterTimeline(snapshot.timeline, filters);
   const total = snapshot.timeline.months.reduce((sum, group) => sum + group.items.length, 0);
   const shown = groups.reduce((sum, group) => sum + group.items.length, 0);
-  $('#result-count').textContent = shown;
-  $('#timeline-results').textContent = `显示 ${shown} / ${total} 条记录 · ${groups.length} 个月份 · ${filters.order === 'asc' ? '从远到近' : '从近到远'}`;
-  $('#reset-filters').hidden = !Object.entries(filters).some(([key, value]) => key === 'order' ? value !== 'desc' : Boolean(value));
+
+  const items = groups.flatMap(group => group.items);
+  const fold = kind === 'models' ? foldModelTimeline(items, { detailIds, expanded: expandedCompanies, filters }) : null;
+  $('#timeline-results').textContent = fold?.hidden
+    ? `图上 ${fold.items.length} 个节点 · 折叠 ${fold.hidden} 项补充更新 · 共匹配 ${shown} / ${total} 条`
+    : `显示 ${shown} / ${total} 个节点 · ${groups.length} 个月份`;
+  $('#reset-filters').hidden = !Object.entries(filters).some(([key, value]) => key !== 'order' && Boolean(value));
   const content = $('#timeline-content');
-  content.replaceChildren();
-  if (!groups.length) {
-    renderEmpty('没有符合条件的记录', '试试其他关键词，或清除筛选条件。精选资料未收录的内容不代表没有发生。');
+  if (!shown) {
+    renderEmpty(groups.length ? '本版未收录该时段的条目' : '没有符合条件的记录', '试试其他关键词或时间范围。精选资料未收录的内容不代表没有发生。');
     return;
   }
-  for (const group of groups) {
-    const month = element('section', 'timeline-month');
-    month.setAttribute('aria-label', monthLabel(group.month));
-    const heading = element('div', 'timeline-month-heading');
-    heading.append(element('h3', '', group.month), element('p', '', `${group.items.length} 条记录`));
-    const items = element('div', 'timeline-items');
-    if (!group.items.length) {
-      items.append(element('div', 'empty-section timeline-empty-month', '本版未收录该月条目，不代表当月没有重要事件。'));
-    } else {
-      items.append(...group.items.map(renderCard));
+  if (!axisView) axisView = new TimelineAxis(content, {
+    onSelect: showDetail,
+    onSelectItems: showDetails,
+    onToggleCompany: key => {
+      if (expandedCompanies.has(key)) expandedCompanies.delete(key);
+      else expandedCompanies.add(key);
+      renderResults();
+    },
+    onToggleDetails: () => {
+      const current = foldModelTimeline(filterTimeline(snapshot.timeline, filters).flatMap(group => group.items), { detailIds, expanded: expandedCompanies, filters });
+      const expand = current.hidden > 0;
+      for (const company of current.companies.filter(company => company.details)) {
+        if (expand) expandedCompanies.add(company.key);
+        else expandedCompanies.delete(company.key);
+      }
+      renderResults();
     }
-    month.append(heading, items);
-    content.append(month);
-  }
+  });
+  const visibleItems = fold?.items ?? items;
+  axisView.setData({ items: visibleItems, fold, kind, groups: timelineGroups(snapshot.timeline, visibleItems), range: timelineRange(snapshot.timeline, filters) });
 }
 
-$('#page-label').textContent = pageTitle;
-$('#timeline-heading-text').textContent = pageTitle;
-$('#history-title').replaceChildren(document.createTextNode(kind === 'models' ? '模型的演进，' : 'AI 的进展，'), element('br'), document.createTextNode('有迹可循'), element('span', 'title-period', '.'));
+function showDetail(item) {
+  $('#timeline-item-title').textContent = item.model_name || item.title || '记录详情';
+  const card = renderCard(item);
+  card.querySelector('h4').remove();
+  $('#timeline-item-body').replaceChildren(card);
+  $('#timeline-item-dialog').showModal();
+}
+
+function showDetails(items) {
+  const companies = [...new Set(items.map(item => item.organization || fieldLabel('category', item.category)))];
+  $('#timeline-item-title').textContent = `${companies.join(' / ')} · ${items.length} 项进展`;
+  const hint = element('p', 'axis-group-hint', '这些记录在当前缩放下合并显示。放大时间轴或增加显示空间后会自动拆分。');
+  const cards = items.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).map(renderCard);
+  $('#timeline-item-body').replaceChildren(hint, ...cards);
+  $('#timeline-item-dialog').showModal();
+}
+
+$('#timeline-item-close').addEventListener('click', () => $('#timeline-item-dialog').close());
+$('#timeline-item-dialog').addEventListener('click', event => {
+  const dialog = event.currentTarget;
+  if (event.target === dialog) {
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  }
+});
+
+
+$('#history-title').textContent = pageTitle;
+$('#filter-description').textContent = kind === 'models' ? '月份 / 公司 / 模型 / 发布阶段' : '月份 / 事件类别';
 document.title = `${pageTitle} · DailyPopup`;
-document.querySelector(`[data-kind="${kind}"]`).classList.add('active');
-document.querySelector(`[data-kind="${kind}"]`).setAttribute('aria-current', 'page');
 $('#timeline-refresh').addEventListener('click', () => { void load(true); });
 $('#timeline-search').addEventListener('input', event => { filters.query = event.target.value; renderResults(); });
 $('#reset-filters').addEventListener('click', () => {
-  for (const key of Object.keys(filters)) filters[key] = key === 'order' ? 'desc' : '';
+  for (const key of Object.keys(filters)) filters[key] = key === 'order' ? 'asc' : '';
   $('#timeline-search').value = '';
   if (snapshot?.timeline) { renderYearTabs(); renderFilters(); renderResults(); }
-});
-document.addEventListener('keydown', event => {
-  if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
-    event.preventDefault(); $('#timeline-search').focus();
-  }
 });
 await load();

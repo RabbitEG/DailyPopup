@@ -1,6 +1,6 @@
 {
   "name": "dailypopup",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "DailyAI 本地晨报与 Windows 每日开机展示",
@@ -10,6 +10,9 @@
     "serve": "node app/main.mjs --serve",
     "startup": "node app/main.mjs --startup",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check app/main.mjs && node --check app/server.mjs && node --check app/timeline.mjs && node --check public/app.js && node --check public/timeline.js && node --check public/timeline-data.mjs"
+    "research:update": "node scripts/Update-Research.mjs",
+    "research:export": "node scripts/Export-Research.mjs",
+    "translation:install": "node scripts/Install-Translation.mjs",
+    "check": "node --check app/main.mjs && node --check app/server.mjs && node --check app/site.mjs && node --check public/site.js && node --check app/timeline.mjs && node --check app/fallback.mjs && node --check app/feed-reader.mjs && node --check app/fallback-translation.mjs && node --check app/local-translator.mjs && node --check app/translation-worker.mjs && node --check app/research.mjs && node --check scripts/Install-Translation.mjs && node --check scripts/Update-Research.mjs && node --check app/topics.mjs && node --check public/portal.js && node --check public/app.js && node --check public/research.js && node --check public/research-metrics.mjs && node --check public/timeline.js && node --check public/timeline-data.mjs && node --check public/axis-chart.mjs && node --check public/axis-layout.mjs"
   }
 }

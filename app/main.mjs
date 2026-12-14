@@ -2,6 +2,7 @@ import { loadConfig } from './config.mjs';
 import { createApplication } from './server.mjs';
 import { log } from './storage.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
+import http from 'node:http';
 
 const config = await loadConfig();
 const base = `http://${config.host}:${config.port}`;
@@ -23,7 +24,7 @@ async function notifyExisting() {
   if (mode === 'serve') return;
   const response = await fetch(`${base}/api/launch`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DailyPopup-Request': '1' },
-    body: JSON.stringify({ mode }), signal: AbortSignal.timeout(65000)
+    body: JSON.stringify({ mode }), signal: AbortSignal.timeout(75000)
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? '启动请求失败');
@@ -31,6 +32,12 @@ async function notifyExisting() {
 }
 
 try {
+  if (http.setGlobalProxyFromEnv && (process.env.https_proxy || process.env.HTTPS_PROXY)) {
+    // Public feeds may use the user's proxy. The local app always stays on loopback.
+    const noProxy = [process.env.no_proxy ?? process.env.NO_PROXY, 'localhost', '127.0.0.1'].filter(Boolean).join(',');
+    try { http.setGlobalProxyFromEnv({ ...process.env, no_proxy: noProxy, NO_PROXY: noProxy }); }
+    catch { await log(config.dataDirectory, 'proxy-config-invalid', '无法使用代理配置，将尝试直接访问订阅源'); }
+  }
   if (await existingServer()) {
     await notifyExisting();
   } else {
