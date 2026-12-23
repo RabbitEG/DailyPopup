@@ -1,6 +1,6 @@
 # DailyPopup
 
-Windows 登录后自动打开本地 AI 信息流。首页读取同级目录的 [DailyAI](https://github.com/RabbitEG/DailyAI)，按推荐顺序或事件日期连续展示动态。按 `/` 搜索本期，点话题筛选，点书签收藏。收藏保存在当前浏览器的本机站点存储中，清除该站点数据会移除收藏。
+每天首次登录 Windows、解锁或从现代待机开盖唤醒时，自动打开本地 AI 信息流。首页读取同级目录的 [DailyAI](https://github.com/RabbitEG/DailyAI)，按推荐顺序或事件日期连续展示动态。按 `/` 搜索本期，点话题筛选，点书签收藏。收藏保存在当前浏览器的本机站点存储中，清除该站点数据会移除收藏。
 
 ## Dot 每日采编
 
@@ -30,13 +30,15 @@ Dot 可以在每条动态的 feed.topics 中填写 id、name、stage 和 update�
 
 双击本目录的 **DailyPopup.lnk** 或 **DailyPopup.vbs**，即可手动打开。服务运行时也可访问 <http://127.0.0.1:4317>。窗口关闭后，本地服务仍在后台运行；手动打开不限次数。
 
-首次安装或移动目录后，在 PowerShell 执行：
+首次安装、从仅支持登录启动的旧版升级或移动目录后，在 PowerShell 执行：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\ProgramFiles\DailyPopup\scripts\Install-Startup.ps1
 ```
 
-安装程序为当前 Windows 用户创建登录启动快捷方式，无需管理员权限。登录时隐藏启动控制台，然后以 Edge 应用窗口展示网页；没有 Edge 时尝试 Chrome 或默认浏览器。需要本机已有 Node.js 22+ 和 Git，无需安装 npm 依赖。
+安装程序为当前 Windows 用户创建登录启动快捷方式和计划任务 `DailyPopup-Resume-<用户 SID>`，无需管理员权限或保存密码。网页优先用 Edge 应用窗口打开，没有 Edge 时尝试 Chrome 或默认浏览器。需要本机已有 Node.js 22+ 和 Git，无需安装 npm 依赖。
+
+计划任务在解锁后等 5 秒，或在从现代待机（S0）唤醒后等 10 秒，再检查是否需要弹窗。唤醒事件只选取 Windows 系统日志中 Kernel-Power 507 记录的开盖、电源键、键盘和鼠标操作，跳过后台维护。使用电池时也会检查，任务本身不会唤醒电脑。没有这类事件的设备仍可通过解锁或登录触发。
 
 ## 一天如何计算
 
@@ -47,7 +49,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\ProgramFiles\DailyPop
 | 2026-11-18 03:59:59 | 2026-11-17 |
 | 2026-11-18 04:00:00 | 2026-11-18 |
 
-同一阅读日内重复开机、登录或运行自动启动入口，只自动展示一次。浏览器成功绘制晨报后才保存记录；窗口打开失败或没有可用晨报，不会记为成功。电脑一直开机时，04:00 不会额外弹窗；已经打开的页面会更新阅读日。
+登录、解锁和唤醒共用一份展示记录，同一阅读日只自动展示一次。比如昨晚合盖，今天早上 08:00 开盖后解锁，只会弹出一次今天的晨报。浏览器成功绘制晨报后才保存记录。窗口打开失败或没有可用晨报，不会记为成功。电脑一直开机时，04:00 不会额外弹窗，已经打开的页面会更新阅读日。
 
 DailyAI 的发行日期保持原样。04:00 前优先读前一阅读日的归档，不会把次日新刊提前当成当前阅读日。当天未发布时明确标出旧刊日期。手动查看历史归档不改变自动展示记录。
 
@@ -120,7 +122,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\ProgramFiles\DailyPop
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\ProgramFiles\DailyPopup\scripts\Install-Startup.ps1
 ```
 
-仅关闭自动启动时，运行 `Remove-Startup.ps1`，不加 `-StopServer`。这会保留程序、缓存和手动打开入口。
+仅关闭自动启动时，运行 `Remove-Startup.ps1`，不加 `-StopServer`。这会移除登录启动快捷方式和唤醒、解锁计划任务，保留程序、缓存和手动打开入口。
 
 开发和检查：
 

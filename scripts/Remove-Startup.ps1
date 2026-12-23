@@ -10,8 +10,9 @@ if (Test-Path -LiteralPath $startupShortcut) {
   if ($shortcut.Arguments -notlike ('*"' + $expectedLauncher + '"*')) {
     throw 'The Startup shortcut belongs to another installation; it was not changed.'
   }
-  Remove-Item -LiteralPath $startupShortcut
 }
+& (Join-Path $PSScriptRoot 'Resume-Task.ps1') -Operation Remove
+if (Test-Path -LiteralPath $startupShortcut) { Remove-Item -LiteralPath $startupShortcut }
 if ($StopServer) {
   $settings = Get-Content -LiteralPath (Join-Path $projectRoot 'config.json') -Raw | ConvertFrom-Json
   $baseUrl = 'http://127.0.0.1:' + $settings.port
