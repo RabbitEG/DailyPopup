@@ -30,10 +30,10 @@ foreach ($entry in @(
   if (Test-Path -LiteralPath $edgeIcon) { $shortcut.IconLocation = $edgeIcon + ',0' }
   $shortcut.Save()
 }
-$resumeTask = & (Join-Path $PSScriptRoot 'Resume-Task.ps1') -Operation Install
+$tasks = & (Join-Path $PSScriptRoot 'Resume-Task.ps1') -Operation Install
 [PSCustomObject]@{
   StartupShortcut = (Join-Path $startupDirectory 'DailyPopup.lnk')
-  ResumeTask = $resumeTask
+  ScheduledTasks = $tasks
   ManualShortcut = (Join-Path $projectRoot 'DailyPopup.lnk')
   Node = $nodePath
   Git = $gitPath
